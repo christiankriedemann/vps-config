@@ -311,23 +311,34 @@ if [ -d "/etc/fail2ban" ]; then
     FIREWALL_BACKEND=$(detect_firewall_backend)
 
     cat > /etc/fail2ban/jail.local << EOF
+# Standard wie server-setup (notes/server-grundausstattung): sshd im Modus
+# aggressive (ersetzt das frühere sshd-ddos), recidive für Wiederholungstäter.
 [DEFAULT]
-bantime = 10m
-findtime = 10m
-maxretry = 5
-
+backend = systemd
 $(if [ "$FIREWALL_BACKEND" = "nftables" ]; then
     echo "banaction = nftables-multiport"
+    echo "banaction_allports = nftables-allports"
 else
     echo "banaction = iptables-multiport"
+    echo "banaction_allports = iptables-allports"
 fi)
+bantime = 1h
+findtime = 10m
+maxretry = 5
+# Docker-Netze nie sperren: ein Bann trifft sonst alle Ports eines Containers für Stunden
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fd00::/8
 
 [sshd]
 enabled = true
 port = $SSH_PORT
-filter = sshd
-logpath = /var/log/auth.log
-maxretry = 5
+mode = aggressive
+
+[recidive]
+enabled = true
+logpath = /var/log/fail2ban.log
+bantime = 1w
+findtime = 1d
+maxretry = 3
 EOF
 
     manage_service "fail2ban" "restart"

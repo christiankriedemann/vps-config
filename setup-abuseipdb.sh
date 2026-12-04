@@ -104,7 +104,7 @@ abuseipdb_comment = SSH brute force, blocked by fail2ban
 EOF
 
     jails="sshd"
-    fail2ban-client status sshd-ddos >/dev/null 2>&1 && jails="$jails sshd-ddos"
+    fail2ban-client -d 2>/dev/null | grep -q "\[.add., .sshd-ddos.," && jails="$jails sshd-ddos"   # nach Konfiguration, nicht nach laufendem Stand
     {
       echo "# Verwaltet von vps-config/setup-abuseipdb.sh"
       echo "[DEFAULT]"

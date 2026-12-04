@@ -206,29 +206,10 @@ log_success "fail2ban.local created"
 
 # Create jail.local based on firewall backend
 cat > /etc/fail2ban/jail.local << EOF
+# Standard wie server-setup (notes/server-grundausstattung): sshd im Modus
+# aggressive (ersetzt das frühere sshd-ddos), recidive für Wiederholungstäter.
 [DEFAULT]
-# ============= GENERAL SETTINGS =============
-# Ban IP for 10 minutes
-bantime = 10m
-
-# Window to count failures
-findtime = 10m
-
-# Number of failures before ban
-maxretry = 5
-
-# Ignore own IPs
-ignoreip = 127.0.0.1/8 ::1
-
-# Backend for monitoring
 backend = systemd
-
-# Email settings (optional)
-destemail = root@localhost
-sender = root@$(hostname -f)
-mta = sendmail
-
-# Ban action based on firewall
 $(if [ "$FIREWALL_BACKEND" = "nftables" ]; then
     echo "banaction = nftables-multiport"
     echo "banaction_allports = nftables-allports"
@@ -236,117 +217,20 @@ else
     echo "banaction = iptables-multiport"
     echo "banaction_allports = iptables-allports"
 fi)
+bantime = 1h
+findtime = 10m
+maxretry = 5
+# Docker-Netze nie sperren: ein Bann trifft sonst alle Ports eines Containers für Stunden
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fd00::/8
 
-# ============= JAILS =============
-
-# SSH Protection
 [sshd]
 enabled = true
 port = $SSH_PORT
-filter = sshd
-logpath = %(sshd_log)s
-backend = %(sshd_backend)s
-maxretry = 5
-findtime = 10m
-bantime = 10m
+mode = aggressive
 
-# SSH DDoS Protection
-[sshd-ddos]
-enabled = true
-port = $SSH_PORT
-filter = sshd-ddos
-logpath = %(sshd_log)s
-backend = %(sshd_backend)s
-maxretry = 10
-findtime = 1m
-bantime = 30m
-
-# ============= WEB SERVER PROTECTION =============
-# Enable these if you have a web server
-
-# Nginx Authentication Failures
-[nginx-http-auth]
-enabled = false
-filter = nginx-http-auth
-port = http,https
-logpath = /var/log/nginx/error.log
-
-# Nginx 404 Exploit Scanners
-[nginx-noscript]
-enabled = false
-port = http,https
-filter = nginx-noscript
-logpath = /var/log/nginx/access.log
-maxretry = 6
-
-# Nginx Bad Bots
-[nginx-badbots]
-enabled = false
-port = http,https
-filter = nginx-badbots
-logpath = /var/log/nginx/access.log
-maxretry = 2
-
-# Nginx Proxy Scanners
-[nginx-noproxy]
-enabled = false
-port = http,https
-filter = nginx-noproxy
-logpath = /var/log/nginx/error.log
-maxretry = 2
-
-# Nginx Rate Limiting
-[nginx-req-limit]
-enabled = false
-filter = nginx-req-limit
-port = http,https
-logpath = /var/log/nginx/error.log
-maxretry = 10
-
-# ============= APPLICATION PROTECTION =============
-
-# Docker Protection
-[docker-auth]
-enabled = false
-filter = docker-auth
-port = 2375,2376
-logpath = /var/log/docker.log
-maxretry = 5
-
-# Postfix SMTP
-[postfix]
-enabled = false
-filter = postfix
-port = smtp,ssmtp,submission
-logpath = /var/log/mail.log
-maxretry = 5
-
-# Dovecot IMAP/POP3
-[dovecot]
-enabled = false
-filter = dovecot
-port = pop3,pop3s,imap,imaps
-logpath = /var/log/mail.log
-maxretry = 5
-
-# ============= CUSTOM JAILS =============
-
-# Port Scanning Detection
-[port-scan]
-enabled = true
-filter = port-scan
-logpath = /var/log/syslog
-maxretry = 5
-findtime = 10m
-bantime = 1d
-action = %(banaction_allports)s[name=%(__name__)s]
-
-# Recidive (Repeat Offenders)
 [recidive]
 enabled = true
-filter = recidive
 logpath = /var/log/fail2ban.log
-action = %(banaction_allports)s[name=%(__name__)s]
 bantime = 1w
 findtime = 1d
 maxretry = 3
@@ -359,25 +243,9 @@ echo ""
 echo -e "${BOLD}[Step 5/8] Creating Custom Filters${NC}"
 echo -e "${BLUE}────────────────────────────────────────${NC}"
 
-# SSH DDoS Filter
-cat > /etc/fail2ban/filter.d/sshd-ddos.conf << 'EOF'
-[Definition]
-failregex = ^.* sshd\[.*\]: Did not receive identification string from <HOST>( port \d+)?$
-            ^.* sshd\[.*\]: Connection reset by <HOST>( port \d+)? \[preauth\]$
-            ^.* sshd\[.*\]: Connection closed by <HOST>( port \d+)? \[preauth\]$
-            ^.* sshd\[.*\]: Unable to negotiate with <HOST>( port \d+)?.*$
-ignoreregex =
-EOF
-log_success "Created sshd-ddos filter"
-
-# Port Scan Filter
-cat > /etc/fail2ban/filter.d/port-scan.conf << 'EOF'
-[Definition]
-failregex = ^.* kernel: .* SRC=<HOST> .* DPT=.* WINDOW=.* RES=.*SYN.*$
-            ^.* kernel: .* SRC=<HOST> .* DPT=.* FLAG=.*SYN.*$
-ignoreregex =
-EOF
-log_success "Created port-scan filter"
+# Alte Eigenfilter sshd-ddos und port-scan entfallen (sshd mode = aggressive deckt
+# sshd-ddos ab, port-scan fand ohne Kernel-Log-Regel nie etwas).
+rm -f /etc/fail2ban/filter.d/sshd-ddos.conf /etc/fail2ban/filter.d/port-scan.conf
 
 # Docker Auth Filter (if docker is used)
 if [ -n "$(find_command docker)" ]; then
