@@ -36,17 +36,22 @@ quelle() {
   esac
 }
 
+# Geheimnisse gehen nie über Kommandozeilenargumente (sonst kurz in der Prozessliste
+# sichtbar): printf ist ein Shell-Builtin, curl liest Daten und Header aus stdin bzw.
+# einer Prozess-Substitution.
 login() {  # $1 Domain, $2 Client-ID, $3 Secret -> Token
-  curl -sf -X POST "$1/api/v1/auth/universal-auth/login" -H 'Content-Type: application/json' \
-    -d "{\"clientId\":\"$2\",\"clientSecret\":\"$3\"}" | jq -r .accessToken
+  printf '{"clientId":"%s","clientSecret":"%s"}' "$2" "$3" \
+    | curl -sf -X POST "$1/api/v1/auth/universal-auth/login" -H 'Content-Type: application/json' --data @- \
+    | jq -r .accessToken
 }
+auth() { printf 'Authorization: Bearer %s\n' "$1"; }
 wert() {   # $1 Domain, $2 Token, $3 Projekt-ID, $4 Pfad, $5 Name -> Wert
-  curl -sf -G "$1/api/v3/secrets/raw/$5" -H "Authorization: Bearer $2" \
+  curl -sf -G "$1/api/v3/secrets/raw/$5" -H @<(auth "$2") \
     --data-urlencode "workspaceId=$3" --data-urlencode "environment=prod" \
     --data-urlencode "secretPath=$4" | jq -r '.secret.secretValue // empty'
 }
 projekt() { # $1 Domain, $2 Token, $3 Name -> Projekt-ID
-  curl -sf "$1/api/v1/workspace" -H "Authorization: Bearer $2" \
+  curl -sf "$1/api/v1/workspace" -H @<(auth "$2") \
     | jq -r --arg n "$3" '.workspaces[] | select(.name==$n) | .id' | head -1
 }
 schluessel() { # $1 Instanz, $2 Name -> Wert aus dem Projekt "Server" der Instanz
